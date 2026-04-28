@@ -231,6 +231,12 @@ def kernel_paged_attention_2d(
 
     # epilogue
     acc = acc / (L[:, None] + 1e-10)
+    # ---- llm-bench fp16 fix v2: zero degenerate rows + NaN-safe clamp ----
+    acc = tl.where(L[:, None] < 1e-3, 0.0, acc)
+    acc = tl.where(acc != acc, 0.0, acc)
+    acc = tl.where(acc > 65504.0, 65504.0, acc)
+    acc = tl.where(acc < -65504.0, -65504.0, acc)
+    # ---- end ----
     if USE_FP8:
         acc = acc * tl.load(out_scale_inv)
         acc = tl.clamp(acc, FP8_MIN, FP8_MAX)

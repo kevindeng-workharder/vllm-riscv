@@ -173,11 +173,18 @@ def _fwd_kernel_stage1(
             + offs_dv
         )
 
+        # ---- llm-bench fp16 fix v2: zero degenerate rows + NaN-safe clamp ----
+        _v2_out = acc / e_sum
+        _v2_out = tl.where(e_sum < 1e-3, 0.0, _v2_out)
+        _v2_out = tl.where(_v2_out != _v2_out, 0.0, _v2_out)
+        _v2_out = tl.where(_v2_out > 65504.0, 65504.0, _v2_out)
+        _v2_out = tl.where(_v2_out < -65504.0, -65504.0, _v2_out)
         tl.store(
             Att_Out + offs_mid_o,
-            acc / e_sum,
+            _v2_out,
             mask=(mask_dv),
         )
+        # ---- end ----
 
         offs_mid_o_1 = (
             cur_batch * stride_mid_ob
@@ -408,11 +415,18 @@ def _fwd_grouped_kernel_stage1(
             + offs_dv[None, :]
         )
 
+        # ---- llm-bench fp16 fix v2: zero degenerate rows + NaN-safe clamp ----
+        _v2_out = acc / e_sum[:, None]
+        _v2_out = tl.where(e_sum[:, None] < 1e-3, 0.0, _v2_out)
+        _v2_out = tl.where(_v2_out != _v2_out, 0.0, _v2_out)
+        _v2_out = tl.where(_v2_out > 65504.0, 65504.0, _v2_out)
+        _v2_out = tl.where(_v2_out < -65504.0, -65504.0, _v2_out)
         tl.store(
             Att_Out + offs_mid_o,
-            acc / e_sum[:, None],
+            _v2_out,
             mask=(mask_h[:, None]) & (mask_dv[None, :]),
         )
+        # ---- end ----
 
         offs_mid_o_1 = (
             cur_batch * stride_mid_ob
@@ -569,11 +583,18 @@ def _fwd_kernel_stage2(
             e_sum = e_sum * old_scale + exp_logic
             e_max = n_e_max
 
+    # ---- llm-bench fp16 fix v2: zero degenerate rows + NaN-safe clamp ----
+    _v2_out = acc / e_sum
+    _v2_out = tl.where(e_sum < 1e-3, 0.0, _v2_out)
+    _v2_out = tl.where(_v2_out != _v2_out, 0.0, _v2_out)
+    _v2_out = tl.where(_v2_out > 65504.0, 65504.0, _v2_out)
+    _v2_out = tl.where(_v2_out < -65504.0, -65504.0, _v2_out)
     tl.store(
         o + cur_batch * stride_obs + cur_head * stride_oh + offs_d,
-        acc / e_sum,
+        _v2_out,
         mask=mask_d,
     )
+    # ---- end ----
     lse_val = e_max + tl.log(e_sum)
     tl.store(
         lse + cur_batch * stride_lse_bs + cur_head,

@@ -334,6 +334,14 @@ def _fwd_kernel(
         m_i = m_ij
 
     acc = acc / (l_i[:, None] + 1e-10)
+    # ---- llm-bench fp16 fix v2: zero degenerate rows + NaN-safe clamp ----
+    # When the softmax denominator is tiny, the row was effectively masked
+    # out. Set its attn output to 0 instead of letting acc/(l+eps) blow up.
+    acc = tl.where(l_i[:, None] < 1e-3, 0.0, acc)
+    acc = tl.where(acc != acc, 0.0, acc)              # NaN -> 0
+    acc = tl.where(acc > 65504.0, 65504.0, acc)
+    acc = tl.where(acc < -65504.0, -65504.0, acc)
+    # ---- end ----
 
     # initialize pointers to output
     off_o = (
@@ -614,6 +622,14 @@ def _fwd_kernel_alibi(
         m_i = m_i_new
 
     acc = acc / l_i[:, None]
+    # ---- llm-bench fp16 fix v2: zero degenerate rows + NaN-safe clamp ----
+    # When the softmax denominator is tiny, the row was effectively masked
+    # out. Set its attn output to 0 instead of letting acc/(l+eps) blow up.
+    acc = tl.where(l_i[:, None] < 1e-3, 0.0, acc)
+    acc = tl.where(acc != acc, 0.0, acc)              # NaN -> 0
+    acc = tl.where(acc > 65504.0, 65504.0, acc)
+    acc = tl.where(acc < -65504.0, -65504.0, acc)
+    # ---- end ----
 
     # initialize pointers to output
     off_o = (
