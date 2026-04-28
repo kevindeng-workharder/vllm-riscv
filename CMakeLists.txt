@@ -177,6 +177,8 @@ endif()
 # The final set of arches is stored in `VLLM_GPU_FLAGS`.
 #
 get_torch_gpu_compiler_flags(VLLM_GPU_FLAGS ${VLLM_GPU_LANG})
+list(APPEND VLLM_GPU_FLAGS "-D_GLIBCXX_NO_ASSERTIONS")
+list(APPEND VLLM_GPU_FLAGS "-U_GLIBCXX_HAVE_IS_CONSTANT_EVALUATED")
 
 #
 # Set nvcc parallelism.

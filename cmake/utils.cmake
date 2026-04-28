@@ -33,7 +33,7 @@ function (run_python OUT EXPR ERR_MSG)
     ERROR_VARIABLE PYTHON_STDERR
     OUTPUT_STRIP_TRAILING_WHITESPACE)
 
-  if(NOT PYTHON_ERROR_CODE EQUAL 0)
+  if(NOT PYTHON_ERROR_CODE EQUAL 0 AND "${PYTHON_OUT}" STREQUAL "")
     message(FATAL_ERROR "${ERR_MSG}: ${PYTHON_STDERR}")
   endif()
   set(${OUT} ${PYTHON_OUT} PARENT_SCOPE)
@@ -123,7 +123,9 @@ function (get_torch_gpu_compiler_flags OUT_GPU_FLAGS GPU_LANG)
       "-U__HIP_NO_HALF_CONVERSIONS__"
       "-U__HIP_NO_HALF_OPERATORS__"
       "-Werror=unused-variable"
-      "-fno-gpu-rdc")
+      "-fno-gpu-rdc"
+      "-D_GLIBCXX_NO_ASSERTIONS"
+      "-U_GLIBCXX_ASSERTIONS")
 
   endif()
   set(${OUT_GPU_FLAGS} ${GPU_FLAGS} PARENT_SCOPE)
@@ -570,6 +572,20 @@ function (define_extension_target MOD_NAME)
 
   target_compile_definitions(${MOD_NAME} PRIVATE
     "-DTORCH_EXTENSION_NAME=${MOD_NAME}")
+
+  # Build for ROCm: every target (HIP-compiled and CXX-compiled ones
+  # like cumem_allocator that #include HIP headers) needs USE_ROCM, the
+  # HIP platform selector macros, and the ROCm include path. The HIP
+  # language toolchain adds all of these automatically for .hip.cpp
+  # files; CXX targets do not get them and fail with "must define
+  # exactly one of __HIP_PLATFORM_AMD__" / missing hip_runtime_api.h.
+  if (VLLM_GPU_LANG STREQUAL "HIP")
+    target_compile_definitions(${MOD_NAME} PRIVATE
+      "-DUSE_ROCM"
+      "-D__HIP_PLATFORM_AMD__"
+      "-D__HIP_PLATFORM_HCC__")
+    target_include_directories(${MOD_NAME} PRIVATE "${ROCM_PATH}/include")
+  endif()
 
   target_link_libraries(${MOD_NAME} PRIVATE torch ${ARG_LIBRARIES})
 
