@@ -476,10 +476,17 @@ class Attention(nn.Module, AttentionLayerBase):
                     and key is not None
                     and value is not None
                 ):
-                    kv_cache_dummy_dep = torch.ops.vllm.unified_kv_cache_update(
+                    # [riscv-patch] removed DEBUG PATCH (torch.cuda.synchronize after
+                    # unified_kv_cache_update) — it was added during the 0.19 decode
+                    # regression hunt, whose root cause was fixed differently (real
+                    # triton + compute_slot_mapping restore). The synchronize made
+                    # cudagraph capture fail with hipErrorStreamCaptureInvalidated.
+                    # If ordering bugs return, re-add but guard with
+                    #   if not torch.cuda.is_current_stream_capturing(): torch.cuda.synchronize()
+                    kv_cache_dummy_dep = unified_kv_cache_update(
                         key, value, self.layer_name
                     )
-                torch.ops.vllm.unified_attention_with_output(
+                unified_attention_with_output(
                     query,
                     key,
                     value,
