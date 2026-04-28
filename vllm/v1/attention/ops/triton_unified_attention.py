@@ -871,6 +871,14 @@ def _get_tile_size(
     the larger head dimension (128/256). For other models, use
     the default vLLM behavior.
     """
+    # RDNA3 gfx1100 has only 64KB shared memory per workgroup. For large
+    # head_sizes (>= 256, e.g. Gemma3/4), tile=32 overflows (~66KB required).
+    # Cap tile at 16 for large head_size on ROCm to keep under 64KB limit.
+    import torch as _torch
+    _is_rdna3 = _torch.version.hip is not None
+    if _is_rdna3 and head_size >= 256:
+        return 16
+
     if _is_gemma3_attention(head_size, sliding_window):
         # Gemma3: use 32 for decode (default is 16)
         return 32
