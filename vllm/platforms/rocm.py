@@ -123,21 +123,10 @@ def _query_gcn_arch_from_amdsmi() -> str:
 
 
 def _get_gcn_arch() -> str:
-    """
-    Get GCN arch via amdsmi (no CUDA init), fallback to torch.cuda.
-    Called once at module level; result stored in _GCN_ARCH.
-    """
-    try:
-        return _query_gcn_arch_from_amdsmi()
-    except Exception as e:
-        logger.debug("Failed to get GCN arch via amdsmi: %s", e)
-        logger.warning_once(
-            "Failed to get GCN arch via amdsmi, falling back to torch.cuda. "
-            "This will initialize CUDA and may cause "
-            "issues if CUDA_VISIBLE_DEVICES is not set yet."
-        )
-    # Ultimate fallback: use torch.cuda (will initialize CUDA)
-    return torch.cuda.get_device_properties("cuda").gcnArchName
+    # riscv64 patch: skip amdsmi + logger.warning_once (circular import),
+    # go straight to torch.cuda.
+    import torch
+    return torch.cuda.get_device_properties(0).gcnArchName
 
 
 # Resolve once at module load. Uses amdsmi (no CUDA init) so Ray workers
@@ -598,16 +587,17 @@ class RocmPlatform(Platform):
         return True
 
     @classmethod
-    @with_amdsmi_context
     @lru_cache(maxsize=8)
     def get_device_name(cls, device_id: int = 0) -> str:
-        physical_device_id = cls.device_id_to_physical_device_id(device_id)
-        handle = amdsmi_get_processor_handles()[physical_device_id]
-        asic_info = amdsmi_get_gpu_asic_info(handle)
-        device_name: str = asic_info["device_id"]
-        if device_name in _ROCM_DEVICE_ID_NAME_MAP:
-            return _ROCM_DEVICE_ID_NAME_MAP[device_name]
-        return asic_info["market_name"]
+        # [riscv-patch] amdsmi unavailable on riscv64; use torch.cuda fallback.
+        # vLLM FP8 tuning lookup (get_w8a8_block_fp8_configs) calls this — must
+        # not raise NameError(amdsmi_init). torch.cuda.get_device_name is also
+        # used internally by vllm/utils for similar fallbacks.
+        import torch
+        raw = torch.cuda.get_device_name(device_id)
+        # Map to the canonical form used by vLLM tuning configs
+        # (e.g. 7900 XTX → AMD_Radeon_RX7900XTX → keys in fp8_configs_dir)
+        return raw.replace(" ", "_").replace("AMD_Radeon_RX_", "AMD_Radeon_RX")
 
     @classmethod
     @with_amdsmi_context

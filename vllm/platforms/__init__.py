@@ -109,20 +109,20 @@ def cuda_platform_plugin() -> str | None:
 
 
 def rocm_platform_plugin() -> str | None:
+    # riscv64 patch: amdsmi pip package can't load libamd_smi.so on riscv.
+    # Probe ROCm via torch instead.
     is_rocm = False
     logger.debug("Checking if ROCm platform is available.")
     try:
-        import amdsmi
+        import torch
 
-        amdsmi.amdsmi_init()
-        try:
-            if len(amdsmi.amdsmi_get_processor_handles()) > 0:
-                is_rocm = True
-                logger.debug("Confirmed ROCm platform is available.")
-            else:
-                logger.debug("ROCm platform is not available because no GPU is found.")
-        finally:
-            amdsmi.amdsmi_shut_down()
+        if (
+            torch.version.hip is not None
+            and torch.cuda.is_available()
+            and torch.cuda.device_count() > 0
+        ):
+            is_rocm = True
+            logger.debug("Confirmed ROCm platform via torch.version.hip.")
     except Exception as e:
         logger.debug("ROCm platform is not available because: %s", str(e))
 
