@@ -300,23 +300,13 @@ class CUDAGraphWrapper:
                 else:
                     set_graph_pool_id(current_platform.graph_pool_handle())
 
-                # Sync offloader's copy stream before capture.
-                # Ensure any pre-capture prefetches from offloader are complete.
-                get_offloader().sync_prev_onload()
-
-                # mind-exploding: carefully manage the reference and memory.
-                with torch.cuda.graph(
-                    cudagraph,
-                    pool=self.graph_pool,
-                    stream=current_stream(),
-                ):
+                # [riscv-patch] 0.11-style minimal capture (remove stream=current_stream()
+                # and offloader sync which triggers hipErrorStreamCaptureInvalidated on
+                # our riscv+ROCm stack). Verified graph capture works with this pattern
+                # in vllm 0.11 + pytorch 2.8 (33.7 tok/s on Qwen3-4B).
+                with torch.cuda.graph(cudagraph, pool=self.graph_pool):
                     # `output` is managed by pytorch's cudagraph pool
                     output = self.runnable(*args, **kwargs)
-                    # Join offloader's copy stream after forward to avoid
-                    # unjoined stream error. The last layer's start_prefetch
-                    # forks copy_stream, but wait_prefetch only happens in
-                    # the next forward pass.
-                    get_offloader().join_after_forward()
                     if self.cudagraph_options.weak_ref_output:
                         # by converting it to weak ref,
                         # the original `output` will immediately be released
